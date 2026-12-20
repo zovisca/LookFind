@@ -50,3 +50,13 @@ def test_whole_image_and_tiny_boxes_dropped():
 def test_boxes_are_clipped():
     c = top1([Candidate((-50, -50, 300, 300), 0.6)], W, H)
     assert c.box == (0, 0, 300, 300)
+
+
+def test_filter_contrastive_drops_boxes_matching_a_distractor():
+    from app.postprocess import filter_contrastive
+
+    cands = [Candidate((0, 0, 10, 10), 0.5, "shirt"), Candidate((20, 20, 30, 30), 0.4, "mini skirt"),
+             Candidate((40, 40, 50, 50), 0.3, "skirt shirt"), Candidate((60, 60, 70, 70), 0.3, "")]
+    kept = filter_contrastive(cands, ["mini", "skirt"], ["shirt", "jacket"])
+    assert [c.label for c in kept] == ["mini skirt", "skirt shirt"]
+    assert filter_contrastive(cands, ["belt"], []) == cands

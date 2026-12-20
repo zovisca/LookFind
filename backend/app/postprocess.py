@@ -76,6 +76,27 @@ def select(
     return Selection(status, best, alternatives)
 
 
+def filter_contrastive(
+    candidates: Sequence[Candidate], query_words: Sequence[str], distractors: Sequence[str]
+) -> list[Candidate]:
+    """Keep only boxes whose label (the prompt words the model matched) leans to the query, not to a distractor.
+
+    The label is the set of prompt tokens above the text threshold, e.g. 'mini skirt' or 'shirt'. A box is kept
+    when its label contains at least as many query words as distractor words.
+    """
+    if not distractors:
+        return list(candidates)
+    q, d = set(query_words), set(distractors)
+    kept = []
+    for c in candidates:
+        tokens = c.label.lower().replace(".", " ").split()
+        q_hits = sum(t in q for t in tokens)
+        d_hits = sum(t in d for t in tokens)
+        if q_hits > 0 and q_hits >= d_hits:
+            kept.append(c)
+    return kept
+
+
 def top1(candidates: Sequence[Candidate], width: int, height: int) -> Candidate | None:
     """The single answer used by the evaluation (no acceptance threshold, same cleaning as the app)."""
     ranked = clean(candidates, width, height)

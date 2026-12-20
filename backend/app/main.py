@@ -22,7 +22,7 @@ from .boxes import Candidate, scale
 from .config import Settings
 from .grounding import Grounder, load_grounder
 from .imagecheck import ImageCheckError, prepare
-from .postprocess import select
+from .postprocess import filter_contrastive, select
 from .schemas import BoxOut, CandidateOut, GroundResponse, Health
 
 log = logging.getLogger("lookfind")
@@ -81,6 +81,7 @@ def create_app(settings: Settings | None = None, grounder: Grounder | None = Non
             model_id=g.model_id if g else None,
             device=g.device if g else None,
             prompt_template=settings.prompt_template,
+            contrastive=bool(g) and settings.contrastive and g.name == "grounding-dino",
             error=request.app.state.model_error,
         )
 
@@ -104,7 +105,11 @@ def create_app(settings: Settings | None = None, grounder: Grounder | None = Non
         except ImageCheckError as exc:
             raise ApiError(exc.status, exc.code, exc.message)
 
-        prompt = q.build_prompt(text, settings.prompt_template)
+        use_contrastive = settings.contrastive and g.name == "grounding-dino"
+        if use_contrastive:
+            prompt, query_words, distractors = q.build_contrastive_prompt(text, settings.prompt_template)
+        else:
+            prompt, query_words, distractors = q.build_prompt(text, settings.prompt_template), [], []
         start = time.perf_counter()
         try:
             candidates = g.predict(prepared.image, prompt)
@@ -112,6 +117,8 @@ def create_app(settings: Settings | None = None, grounder: Grounder | None = Non
             log.exception("Inference failed")
             raise ApiError(500, "inference_failed", "The model could not process this image. Try another photo.")
         ms = (time.perf_counter() - start) * 1000
+        if use_contrastive:
+            candidates = filter_contrastive(candidates, query_words, distractors)
 
         w, h = prepared.image.size
         sel = select(candidates, w, h, settings.accept_threshold, settings.ambiguity_margin, settings.ambiguity_iou)

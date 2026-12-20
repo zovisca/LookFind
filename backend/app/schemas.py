@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel
 
@@ -25,8 +25,8 @@ class GroundResponse(BaseModel):
     message: str
     query: str
     prompt: str
-    best: CandidateOut | None
-    alternatives: list[CandidateOut]
+    best: Optional[CandidateOut]
+    alternatives: List[CandidateOut]
     image_width: int
     image_height: int
     inference_ms: float
@@ -36,8 +36,9 @@ class GroundResponse(BaseModel):
 
 class Health(BaseModel):
     status: Literal["ok", "model_unavailable"]
-    model: str | None
-    model_id: str | None
-    device: str | None
+    model: Optional[str]
+    model_id: Optional[str]
+    device: Optional[str]
     prompt_template: str
-    error: str | None = None
+    contrastive: bool = False
+    error: Optional[str] = None

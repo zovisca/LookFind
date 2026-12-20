@@ -31,16 +31,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 from app.boxes import iou  # noqa: E402
 from app.grounding import load_grounder  # noqa: E402
-from app.postprocess import select, top1  # noqa: E402
-from app.query import TEMPLATES, build_prompt  # noqa: E402
+from app.postprocess import filter_contrastive, select, top1  # noqa: E402
+from app.query import TEMPLATES, build_contrastive_prompt, build_prompt  # noqa: E402
 
-SPECIAL_TEMPLATES = {"category_only"}  # baseline: drop the attributes, keep only "the <category>"
+# category_only: baseline that drops the attributes, keeps only "the <category>".
+# contrastive: the raw prompt plus distractor garment names; boxes that match a distractor better are dropped.
+SPECIAL_TEMPLATES = {"category_only", "contrastive"}
+ABSENT = "L0_absent"  # queries for a garment that is not in the photo: correct answer = "not found"
 
 
-def prompt_for(rec: dict, template: str) -> str:
+def prompt_for(rec: dict, template: str) -> tuple[str, list[str], list[str]]:
+    """(prompt, query words, distractors). Distractors are empty unless the template is contrastive."""
     if template == "category_only":
-        return build_prompt(f"the {rec['category']}", "raw")
-    return build_prompt(rec["query"], template)
+        return build_prompt(f"the {rec['category']}", "raw"), [], []
+    if template == "contrastive":
+        return build_contrastive_prompt(rec["query"], "raw")
+    return build_prompt(rec["query"], template), [], []
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -57,14 +63,18 @@ def summarize(rows: list[dict]) -> dict:
 
 
 def threshold_sweep(rows: list[dict]) -> list[dict]:
-    """For each threshold: how many queries get an answer (coverage) and how often that answer is right."""
+    """For each threshold: how many queries get an answer (coverage), how often that answer is right, and how
+    often a query for an absent garment wrongly gets an answer (false_found, from the L0_absent queries)."""
+    present = [r for r in rows if r["level"] != ABSENT]
+    absent = [r for r in rows if r["level"] == ABSENT]
     out = []
     for t in [x / 20 for x in range(0, 17)]:  # 0.00 .. 0.80
-        accepted = [r for r in rows if r["score"] >= t]
+        accepted = [r for r in present if r["score"] >= t]
         out.append({
             "threshold": t,
-            "coverage": round(len(accepted) / len(rows), 4) if rows else 0.0,
+            "coverage": round(len(accepted) / len(present), 4) if present else 0.0,
             "acc_of_accepted@0.5": round(sum(r["iou"] >= 0.5 for r in accepted) / len(accepted), 4) if accepted else None,
+            "false_found": round(sum(r["score"] >= t for r in absent) / len(absent), 4) if absent else None,
         })
     return out
 
@@ -122,16 +132,18 @@ def main() -> None:
         img = images[rec["file_name"]]
         w, h = img.size
         for t in templates:
-            prompt = prompt_for(rec, t)
+            prompt, query_words, distractors = prompt_for(rec, t)
             start = time.perf_counter()
             cands = grounder.predict(img, prompt)
             ms = (time.perf_counter() - start) * 1000
+            if distractors:
+                cands = filter_contrastive(cands, query_words, distractors)
             best = top1(cands, w, h)
             sel = select(cands, w, h, a.accept_threshold, 0.05, 0.5)
             rows.append({
                 "id": rec["id"], "level": rec["level"], "template": t, "prompt": prompt,
                 "category": rec["category"], "file_name": rec["file_name"],
-                "iou": iou(best.box, tuple(rec["gt_box"])) if best else 0.0,
+                "iou": iou(best.box, tuple(rec["gt_box"])) if best and rec["gt_box"] else 0.0,
                 "score": best.score if best else 0.0,
                 "pred_box": [round(v, 1) for v in best.box] if best else None,
                 "app_status": sel.status, "ms": ms,
@@ -147,7 +159,8 @@ def main() -> None:
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for r in rows:
         groups[(r["template"], r["level"])].append(r)
-        groups[(r["template"], "ALL")].append(r)
+        if r["level"] != ABSENT:  # ALL = queries whose garment is present, comparable with earlier runs
+            groups[(r["template"], "ALL")].append(r)
     summary = {
         "model": grounder.model_id,
         "accept_threshold": a.accept_threshold,
@@ -161,11 +174,14 @@ def main() -> None:
         print(f"{r['template']:14s} {r['level']:12s} {r['n']:5d} {r['acc@0.5']:7.3f} {r['acc@0.75']:8.3f} "
               f"{r['mIoU']:6.3f} {r['not_found']:9.3f} {r['median_ms']:7.1f}")
 
+    print("For L0_absent the gt is 'not found': read the notfound column as accuracy (higher is better).")
+
     if a.save_failures:
         fail_dir = out / "failures"
         fail_dir.mkdir(exist_ok=True)
         by_id = {rec["id"]: rec for rec in recs}
-        worst = sorted((r for r in rows if r["template"] == templates[0]), key=lambda r: r["iou"])[: a.save_failures]
+        worst = sorted((r for r in rows if r["template"] == templates[0] and r["level"] != ABSENT),
+                       key=lambda r: r["iou"])[: a.save_failures]
         for r in worst:
             rec = by_id[r["id"]]
             img = ImageOps.exif_transpose(Image.open(Path(a.images_dir) / rec["file_name"])).convert("RGB")

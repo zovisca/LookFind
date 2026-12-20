@@ -103,9 +103,10 @@ class Owlv2Grounder:
         # OWLv2 pads the image to a square, so boxes are relative to the padded square, then clipped.
         w, h = image.size
         side = max(w, h)
-        result = self.processor.post_process_object_detection(
-            outputs, threshold=self.box_threshold, target_sizes=[(side, side)]
-        )[0]
+        # Transformers 5 renamed post_process_object_detection to post_process_grounded_object_detection.
+        post = getattr(self.processor, "post_process_object_detection", None) or \
+            self.processor.post_process_grounded_object_detection
+        result = post(outputs, threshold=self.box_threshold, target_sizes=[(side, side)])[0]
         return [
             Candidate(clip(tuple(float(v) for v in box.tolist()), w, h), float(score), text)
             for box, score in zip(result["boxes"], result["scores"])

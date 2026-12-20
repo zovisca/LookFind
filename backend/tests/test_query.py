@@ -41,3 +41,22 @@ def test_build_prompt_templates():
     assert build_prompt("the red skirt", "photo") == "a photo of the red skirt."
     with pytest.raises(ValueError):
         build_prompt("x", "nope")
+
+
+def test_contrastive_prompt_skips_the_query_group():
+    from app.query import build_contrastive_prompt
+
+    prompt, words, distractors = build_contrastive_prompt("the mini skirt")
+    assert prompt.startswith("the mini skirt. ")
+    assert "skirt" not in distractors and "shirt" in distractors
+    assert words == ["mini", "skirt"]
+    # Synonyms share a group: "jeans" removes "pants", "top" removes "shirt".
+    assert "pants" not in build_contrastive_prompt("the blue jeans")[2]
+    assert "shirt" not in build_contrastive_prompt("the top")[2]
+
+
+def test_contrastive_prompt_off_for_unknown_garments():
+    from app.query import build_contrastive_prompt
+
+    prompt, _, distractors = build_contrastive_prompt("the leather belt")
+    assert distractors == [] and prompt == "the leather belt."

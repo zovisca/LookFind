@@ -9,6 +9,7 @@ query has one correct box (the ground truth).
   L2_one_attr     "the mini skirt"                  category + 1 attribute
   L3_two_attr     "the mini pleated skirt"          category + 2 attributes
   L4_disambig     "the mini skirt"                  image has 2+ skirts; one attribute tells this one apart
+  L0_absent       "the skirt"                       no skirt in the image: the right answer is "not found"
 
 Usage (see notebooks/LookFind_Colab.ipynb):
     python data/build_queries.py \
@@ -47,6 +48,18 @@ CATEGORY_NAMES = {
     "leg warmer": "leg warmer",
 }
 MIN_AREA_FRACTION = 0.01  # skip garments smaller than 1% of the image (too small to judge)
+# L0_absent: garment types asked about when absent, each with the categories that would make the question unfair.
+ABSENT_FAMILIES = {
+    "skirt": {"skirt"},
+    "pants": {"pants", "tights"},
+    "shorts": {"shorts"},
+    "dress": {"dress", "jumpsuit"},
+    "jacket": {"jacket", "coat", "cape", "vest", "cardigan"},
+    "coat": {"jacket", "coat", "cape", "vest", "cardigan"},
+    "hat": {"hat", "headband"},
+    "bag": {"bag"},
+    "glasses": {"glasses"},
+}
 
 
 def clean_category(name: str) -> str:
@@ -162,6 +175,28 @@ def main() -> None:
         rng.shuffle(items)
         out.extend(items[: a.per_level])
         print(f"{level:12s} available={len(items):5d} kept={min(len(items), a.per_level)}")
+    # L0_absent: a garment type that is NOT in the photo; the right answer is "not found". Built with its own
+    # random generator after the other levels, so L1-L4 stay exactly as before. A type is only asked when no
+    # garment of the same family is present (no "the coat" next to a jacket).
+    rng0 = random.Random(a.seed + 1)
+    absent = []
+    for image_id, insts in per_image.items():
+        im = images[image_id]
+        if not (images_dir / im["file_name"]).exists():
+            continue
+        present = {i["category"] for i in insts}
+        options = [cat for cat, family in ABSENT_FAMILIES.items() if not (present & family)]
+        if options:
+            cat = rng0.choice(sorted(options))
+            absent.append({
+                "image_id": image_id, "file_name": im["file_name"], "width": im["width"], "height": im["height"],
+                "ann_id": None, "category": cat, "attributes": [], "query": f"the {cat}",
+                "level": "L0_absent", "gt_box": None, "same_category_in_image": 0,
+            })
+    rng0.shuffle(absent)
+    out.extend(absent[: a.per_level])
+    print(f"{'L0_absent':12s} available={len(absent):5d} kept={min(len(absent), a.per_level)}")
+
     for i, rec in enumerate(out):
         rec["id"] = i
 

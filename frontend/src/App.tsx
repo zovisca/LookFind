@@ -25,7 +25,11 @@ export default function App() {
       .catch(() => setHealth({ status: "model_unavailable", model: null, model_id: null, device: null, prompt_template: "", error: "Cannot reach the server." }));
   }, []);
 
-  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
+  useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview);
+    };
+  }, [preview]);
 
   const candidates: Candidate[] = useMemo(
     () => (result ? [...(result.best ? [result.best] : []), ...result.alternatives] : []),

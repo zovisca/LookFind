@@ -93,3 +93,19 @@ def test_inference_failure_is_reported():
     with _client(FakeGrounder(fail=True)) as c:
         r = _post(c)
     assert r.status_code == 500 and r.json()["detail"]["code"] == "inference_failed"
+
+
+def test_contrastive_rejects_box_that_matches_another_garment():
+    g = FakeGrounder([Candidate((10, 10, 100, 150), 0.53, "shirt")])
+    g.name = "grounding-dino"
+    with _client(g, contrastive=True) as c:
+        body = _post(c, query="the mini skirt").json()
+    assert body["status"] == "not_found"
+    assert body["prompt"].startswith("the mini skirt. shirt.")
+
+
+def test_contrastive_keeps_box_that_matches_the_query():
+    g = FakeGrounder([Candidate((10, 10, 100, 150), 0.6, "striped shirt")])
+    g.name = "grounding-dino"
+    with _client(g, contrastive=True) as c:
+        assert _post(c, query="the striped shirt").json()["status"] == "found"

@@ -45,6 +45,8 @@ class Settings:
     ambiguity_iou: float = 0.50
     # Prompt template used by the app (chosen from the evaluation, see eval/README).
     prompt_template: str = "raw"
+    # Add distractor garment names to the prompt and drop boxes that match them better (Grounding DINO only).
+    contrastive: bool = False
 
     # Upload and image limits.
     max_upload_mb: float = 10.0
@@ -66,6 +68,7 @@ class Settings:
             ambiguity_margin=_env_float("AMBIGUITY_MARGIN", cls.ambiguity_margin),
             ambiguity_iou=_env_float("AMBIGUITY_IOU", cls.ambiguity_iou),
             prompt_template=os.getenv("PROMPT_TEMPLATE", cls.prompt_template).strip(),
+            contrastive=os.getenv("CONTRASTIVE", "0").strip().lower() in ("1", "true", "yes", "on"),
             max_upload_mb=_env_float("MAX_UPLOAD_MB", cls.max_upload_mb),
             min_side=_env_int("MIN_SIDE", cls.min_side),
             max_side=_env_int("MAX_SIDE", cls.max_side),

@@ -71,3 +71,40 @@ def build_prompt(query: str, template: str = "raw") -> str:
     if template not in TEMPLATES:
         raise ValueError(f"Unknown prompt template {template!r}. Choose from {sorted(TEMPLATES)}.")
     return TEMPLATES[template].format(q=query).strip() + "."
+
+
+# Contrastive prompting -----------------------------------------------------------------------------------------
+# Grounding DINO always returns its best guess, even when the described item is not in the photo ("the mini skirt"
+# on a photo with only a shirt). To catch that, the prompt also names other garment types; each box is then labelled
+# with the phrase it matches best, and a box that matches a distractor better than the query is dropped.
+# Words in one group are near-synonyms, so a group that the query mentions is never used as a distractor.
+GARMENT_GROUPS = {
+    "shirt": ("shirt", "shirts", "blouse", "top", "tops", "t-shirt", "tee", "sweater", "sweatshirt", "tank", "hoodie"),
+    "jacket": ("jacket", "jackets", "coat", "coats", "cardigan", "vest", "blazer", "cape", "parka"),
+    "dress": ("dress", "dresses", "gown", "jumpsuit", "romper"),
+    "skirt": ("skirt", "skirts"),
+    "pants": ("pants", "trousers", "jeans", "leggings", "joggers"),
+    "shorts": ("shorts", "jorts"),
+    "shoes": ("shoe", "shoes", "sneakers", "sneaker", "boots", "boot", "heels", "sandals", "loafers"),
+    "bag": ("bag", "bags", "purse", "handbag", "backpack", "wallet", "tote"),
+    "hat": ("hat", "hats", "cap", "beanie", "headband", "beret"),
+    "glasses": ("glasses", "sunglasses", "eyeglasses"),
+}
+
+
+def contrastive_parts(query: str) -> tuple[list[str], list[str]]:
+    """Return (query words, distractor phrases). No distractors when the query names no known garment type."""
+    words = [w for w in query.replace(",", " ").split() if w not in ("the", "a", "an", "my")]
+    mentioned = {g for g, syn in GARMENT_GROUPS.items() if any(w in syn for w in words)}
+    if not mentioned:
+        return words, []
+    return words, [g for g in GARMENT_GROUPS if g not in mentioned]
+
+
+def build_contrastive_prompt(query: str, template: str = "raw") -> tuple[str, list[str], list[str]]:
+    """The query prompt followed by distractor garment names, e.g. 'the mini skirt. shirt. jacket. ...'."""
+    words, distractors = contrastive_parts(query)
+    prompt = build_prompt(query, template)
+    if distractors:
+        prompt = prompt + " " + " ".join(d + "." for d in distractors)
+    return prompt, words, distractors

@@ -1,0 +1,23 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# Data and results (downloaded / generated)
+fashionpedia/
+results/
+data/*.jsonl
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
+
+# Sample photos (not ours)
+outfit-4-soft-comfy-top-jorts.webp
+wkJhFSHEnfJRZfu7G4ocoQ.jpg
